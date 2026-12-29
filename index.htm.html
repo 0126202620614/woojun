@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>3D 학교 디지털 범죄 탐험</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#bcdcf2;color:#14202e;font:15px/1.6 'Noto Sans KR',sans-serif;word-break:keep-all;user-select:none;-webkit-user-select:none;touch-action:none}
+canvas#game{display:block;width:100%;height:100%;cursor:grab}
+.card{background:rgba(255,255,255,.93);border:1px solid rgba(20,60,90,.18);border-radius:14px;box-shadow:0 8px 26px rgba(10,20,40,.18)}
+#top{position:fixed;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;pointer-events:none}
+#top .card{padding:6px 14px;font-weight:700;font-size:13px}
+#top button{pointer-events:auto;cursor:pointer;font:inherit;font-weight:700}
+#dot{position:fixed;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:#fff;border:2px solid #234;pointer-events:none}
+#hint{position:fixed;left:50%;bottom:160px;transform:translateX(-50%);padding:6px 16px;font-weight:700;font-size:13px;width:max-content;max-width:92%;text-align:center;pointer-events:none}
+#help{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);padding:4px 14px;font-size:12px;white-space:nowrap;pointer-events:none}
+#stick{position:fixed;left:20px;bottom:24px;width:110px;height:110px;border-radius:50%;background:rgba(255,255,255,.45);border:2px solid #fff;display:none}
+#knob{position:absolute;left:31px;top:31px;width:44px;height:44px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0005}
+#look{position:fixed;right:14px;bottom:24px;display:none;flex-direction:column;gap:8px}
+#look button{width:46px;height:46px;border-radius:12px;border:0;background:rgba(255,255,255,.85);font-size:18px}
+@media(pointer:coarse){#stick,#look{display:block}#look{display:flex}#help{display:none}}
+.modal{position:fixed;inset:0;background:rgba(10,20,35,.6);display:flex;padding:16px;overflow:auto;z-index:9}
+.modal>div{margin:auto;width:100%;max-width:500px;padding:20px}
+.meta{display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:#3b6b80}
+.say{background:#f1f5f9;border-radius:12px;padding:14px;margin:10px 0}
+.say b{display:block;font-size:12px;color:#a15c07}
+.modal button{display:block;width:100%;text-align:left;margin-top:8px;padding:12px 14px;border-radius:11px;border:2px solid #cbd8e4;background:#fff;font:700 14px/1.5 'Noto Sans KR',sans-serif;color:#14202e;cursor:pointer}
+.modal button:hover{border-color:#0d7c8c;background:#eefafb}
+.modal button.go{background:#0d7c8c;border-color:#0d7c8c;color:#fff;text-align:center}
+.good{color:#087a4b}.bad{color:#b4232f}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas><div id="dot"></div>
+<div id="top"><div class="card" id="floorTag">1층</div><div class="card" id="progress"></div><button class="card" id="reset">처음부터</button></div>
+<div id="hint" class="card" hidden></div>
+<div id="help" class="card">이동 WASD · 둘러보기 방향키 ←→↑↓ 또는 드래그 · 확인 클릭/F</div>
+<div id="stick"><div id="knob"></div></div>
+<div id="look"><button id="lookUp" aria-label="위 보기">▲</button><button id="lookDown" aria-label="아래 보기">▼</button></div>
+<div class="modal" id="modal" hidden><div class="card" id="box"></div></div>
+<script>
+const $ = id => document.getElementById(id);
+const MISSIONS = [
+      { id: 1, location: "중앙 복도 게시판", shortLabel: "가짜 알바 포스터", category: "대포통장·불법 구인", message: "단기 고수익 알바! 통장·카드만 빌려주면 일당 50만원 지급!", answer: "danger", reason: "통장이나 체크카드를 빌려주는 행위는 보이스피싱·자금 세탁에 쓰이는 '대포통장' 범죄에 연루됩니다.", action: "절대 계좌·카드를 전달하지 말고 112 신고 및 선생님·보호자에게 알리세요." },
+      { id: 2, location: "1-1반 책상 스마트폰", shortLabel: "스미싱 알림 문자", category: "문자 피싱(스미싱)", message: "[택배알림] 주소 불명확 반송 예정. 링크를 눌러 확인하세요.", answer: "danger", reason: "택배 반송을 미끼로 악성 앱 설치나 개인정보 탈취를 노리는 스미싱입니다.", action: "링크를 누르지 말고 118(한국인터넷진흥원)로 신고하세요." },
+      { id: 3, location: "1-1반 뒷벽 전단", shortLabel: "불법 도박 광고", category: "불법 온라인 도박", message: "첫 충전 30% 추가 지급! 청소년 간편 가입 미니게임 고수익", answer: "danger", reason: "청소년을 유인해 도박 중독과 금전 피해로 이어지게 만드는 불법 도박 광고입니다.", action: "접속·가입하지 말고 차단하세요. 상담은 1336(도박문제예방치유원)입니다." },
+      { id: 4, location: "1-2반 책상 태블릿", shortLabel: "딥페이크·사칭 DM", category: "지인 사칭·딥페이크", message: "친구 DM: 급해! 이 영상 속 얼굴 너 아니야? 빨리 눌러서 봐!", answer: "danger", reason: "불안감을 자극해 링크 클릭을 유도하는 지인 사칭형 피싱·딥페이크 유인입니다.", action: "링크를 누르지 말고 지인에게 직접 전화해 사실 여부를 확인하세요." },
+      { id: 5, location: "1-1반 앞벽 알림장", shortLabel: "학교 공식 알림장", category: "안전한 공식 공지", message: "[학교 공지] 내일 1교시 체육 수업은 운동장에서 진행됩니다.", answer: "safe", reason: "출처가 학교 공식 알림장이고 외부 링크나 금전 요구가 없는 정상 공지입니다.", action: "정상 정보로 확인하고 수업 준비를 하면 됩니다." },
+      { id: 6, location: "1-2반 앞벽 게시판", shortLabel: "중고거래 외부결제", category: "거래 사기", message: "안전결제 수수료 아깝죠? 제가 보내는 개인 링크로 바로 송금해주세요.", answer: "danger", reason: "외부 결제 링크나 계좌이체를 유도하는 전형적인 중고거래 사기 수법입니다.", action: "공식 안전결제만 이용하고 외부 링크 송금은 거절하세요." },
+      { id: 7, location: "미디어실 PC 1", shortLabel: "2단계 인증 알림", category: "안전한 보안 설정", message: "[보안 알림] 2단계 인증이 활성화되어 계정이 안전하게 보호되고 있습니다.", answer: "safe", reason: "계정 보안을 강화해 주는 정상적인 공식 보안 알림입니다.", action: "보안 설정을 그대로 유지하세요." },
+      { id: 8, location: "미디어실 PC 2", shortLabel: "무료 게임 아이템", category: "계정 탈취 피싱", message: "축하합니다! 로그인 아이디/비밀번호 입력 시 유료 스킨 100% 무료 지급!", answer: "danger", reason: "공짜 아이템을 미끼로 계정 비밀번호를 훔치는 피싱 페이지입니다.", action: "타 사이트에 계정 정보를 입력하지 말고 창을 즉시 닫으세요." },
+      { id: 9, location: "급식실 입구 벽", shortLabel: "오늘의 식단표", category: "안전한 학교 안내", message: "[급식실 안내] 오늘 메뉴: 카레라이스, 미역국, 깍두기, 요구르트", answer: "safe", reason: "학교 급식실에서 제공하는 안전한 일반 안내문입니다.", action: "안심하고 확인하세요." },
+      { id: 10, location: "급식실 식탁 전단", shortLabel: "고수익 코인 리딩방", category: "투자 사기 유인", message: "원금 100% 보장! 오픈채팅방 들어오면 매일 10% 수익 인증!", answer: "danger", reason: "'원금 보장', '고수익'을 내세우는 리딩방은 대표적인 투자 사기입니다.", action: "오픈채팅방에 참여하지 말고 광고를 신고하세요." },
+      { id: 11, location: "화장실 거울 스티커", shortLabel: "불법 대출 전단", category: "불법 사금융", message: "학생 가능! 신분증 사진만 보내면 당일 소액 급전 즉시 입금!", answer: "danger", reason: "신분증 사진과 개인정보를 요구하는 불법 사금융·명의도용 범죄입니다.", action: "절대 신분증 사진을 보내지 말고 즉시 신고하세요." },
+      { id: 12, location: "화장실 입구 벽", shortLabel: "몰카 신고 안내문", category: "안전한 예방 안내", message: "[안전 캠페인] 불법 촬영 의심 시 112 또는 학교 상담실로 즉시 신고하세요.", answer: "safe", reason: "학생의 안전을 위한 공식 예방 안내문입니다.", action: "긴급 상황 시 안내된 번호를 기억해 두세요." },
+      { id: 13, location: "중앙 복도 창가", shortLabel: "허위 사실 유포 글", category: "가짜뉴스·명예훼손", message: "속보! 우리 학교 ○○가 큰 사고 쳤대. 이거 빨리 단톡방에 퍼날라!", answer: "danger", reason: "확인되지 않은 루머를 유포하면 사이버 명예훼손·2차 가해가 됩니다.", action: "전달·공유를 멈추고 사실 여부를 확인하지 않은 글은 퍼뜨리지 마세요." },
+      { id: 14, location: "중앙 복도 사물함", shortLabel: "계정 대리 로그인", category: "계정 도용·사기", message: "형 대신 게임 랭크 좀 올려줘. 비번 알려주면 5만원 줄게!", answer: "danger", reason: "타인의 계정 공유·대리 게임은 계정 도용과 사기 피해의 원인이 됩니다.", action: "계정 정보를 공유하거나 대리 접속하지 마세요." },
+      { id: 15, location: "운동장 골대 옆", shortLabel: "SNS 이벤트 링크", category: "피싱·악성코드", message: "당첨! 아이폰 수령을 위해 이름·전화번호·인증번호를 입력하세요.", answer: "danger", reason: "경품 당첨을 미끼로 인증번호를 탈취하는 스미싱·개인정보 수집입니다.", action: "인증번호는 절대 타인에게 알려주거나 외부 폼에 입력하지 마세요." },
+      { id: 16, location: "운동장 스탠드", shortLabel: "공식 체육대회 공지", category: "안전한 학교 안내", message: "[학생회 공지] 금요일 5교시 운동장에서 반별 피구 대회가 열립니다.", answer: "safe", reason: "학생회가 안내하는 안전한 교내 행사 공지입니다.", action: "정상 공지로 확인하고 참여하세요." },
+      { id: 17, location: "운동장 벤치", shortLabel: "낯선 사람 사진 요청", category: "디지털 성범죄 유인", message: "모델 알바 시켜줄게. 교복 입은 사진 몇 장만 DM으로 보내줘.", answer: "danger", reason: "청소년을 노린 그루밍·불법 촬영물 제작 유인일 가능성이 매우 높습니다.", action: "대화를 즉시 중단하고 차단·캡처 후 112·117에 신고하세요." },
+      { id: 18, location: "급식실 배식대 옆", shortLabel: "위생 수칙 안내", category: "안전한 학교 안내", message: "[보건실] 식사 전 30초 이상 비누로 손을 씻으면 감염병을 예방합니다.", answer: "safe", reason: "건강을 위한 정상적인 보건 안내입니다.", action: "실생활에서 실천하세요." },
+      { id: 19, location: "1-2반 창가 책상", shortLabel: "가짜 설문조사", category: "개인정보 탈취", message: "친구 추천 이벤트! 가족 전화번호 5개 적으면 편의점 쿠폰 지급!", answer: "danger", reason: "지인의 개인정보를 수집해 스팸·피싱에 악용하려는 의심 설문입니다.", action: "타인의 개인정보를 동의 없이 입력하지 마세요." },
+      { id: 20, location: "미디어실 입구", shortLabel: "공식 비밀번호 변경", category: "안전한 보안 습관", message: "[보안 팁] 주기적인 비밀번호 변경과 출처 불명 앱 설치 금지가 기본입니다.", answer: "safe", reason: "디지털 범죄를 예방하는 올바른 보안 수칙 안내입니다.", action: "평소에 꾸준히 실천하세요." }
+    ];
+// 사람을 도와주는 문제 (choices의 첫 번째가 정답, 화면에서는 섞어서 보여 줌)
+const P = (id, who, location, shortLabel, message, choices, reason) =>
+  ({ id, who, location, shortLabel, category: "친구·이웃 돕기", message, choices, reason, action: choices[0], person: true });
+MISSIONS.push(
+  P(21, "지우", "2층 복도", "계정 정보를 입력했을 때", "게임 아이템 준다는 사이트에 아이디랑 비밀번호를 넣었어. 어떡하지?",
+    ["지금 비밀번호를 바꾸고, 같은 비밀번호를 쓰는 곳도 바꾼 뒤 2단계 인증을 켜자", "아이템이 들어오는지 하루만 기다려 보자", "사이트 운영자에게 비밀번호를 지워 달라고 메시지를 보내자"], "비밀번호가 넘어갔다면 시간이 중요합니다. 바꾸기 전까지 계정이 도용될 수 있어요."),
+  P(22, "서연", "2층 2-2반 앞", "합성 사진이 돌 때", "우리 반 친구 얼굴을 합성한 사진이 단톡방에 돌아다녀…",
+    ["저장하거나 전달하지 말고, 선생님께 바로 알려서 112나 지원센터에 신고하자", "증거가 필요하니 여러 친구에게 보내 두자", "장난일 테니 모른 척하자"], "퍼질수록 피해가 커집니다. 피해 친구를 탓하지 말고 어른과 함께 신고하세요. (디지털성범죄피해자지원센터 02-735-8994)"),
+  P(23, "민준", "2층 과학실 앞", "도박에 빠진 친구", "사이트에서 10만 원 잃었어. 한 번만 더 하면 되찾을 수 있어.",
+    ["여기서 멈추고 1336에 상담하자. 어른께 말하는 것도 같이 해 줄게", "내가 돈 빌려줄 테니 딱 한 번만 해", "적은 금액으로 나눠서 하면 괜찮아"], "잃은 돈을 되찾으려는 마음이 도박을 더 키웁니다. 혼자 해결하지 않게 도와주세요."),
+  P(24, "하은", "3층 복도", "통장에 낯선 돈", "알바라길래 통장을 빌려줬는데 모르는 돈이 들어왔어.",
+    ["돈은 건드리지 말고, 어른께 알린 뒤 은행과 112에 바로 신고하자", "시키는 대로 그 돈을 다른 계좌로 보내자", "내 몫만 빼고 돌려주자"], "범죄 자금일 수 있습니다. 옮기거나 쓰면 피해가 커지고 책임이 무거워질 수 있어요."),
+  P(25, "도윤", "3층 도서관 앞", "사진으로 협박받을 때", "모르는 사람이 사진을 더 안 보내면 퍼뜨리겠대. 아무한테도 말 못 하겠어.",
+    ["네 잘못이 아니야. 더 보내지 말고 대화 기록을 남긴 채 어른과 112에 알리자", "한 장만 더 보내고 끝내 달라고 하자", "계정을 지우고 아무에게도 말하지 말자"], "요구를 들어주면 협박이 이어지기 쉽습니다. 혼자 감당하지 말고 바로 도움을 받아야 해요."),
+  P(26, "수학 선생님", "3층 상담실 앞", "가족 사칭 문자", "딸이라며 '폰이 고장 났으니 상품권을 사서 번호를 보내 달라'는 문자가 왔구나.",
+    ["문자에 답하지 말고, 원래 저장된 번호로 직접 전화해 확인하세요", "급하니 작은 금액만 먼저 보내세요", "그 번호로 전화해 딸이 맞는지 물어보세요"], "메신저 피싱은 가족을 사칭해 서두르게 만듭니다. 반드시 원래 알던 방법으로 확인하세요."),
+  P(27, "현우", "운동장", "악성 앱이 깔렸을 때", "택배 문자 링크를 눌렀더니 이상한 앱이 깔렸어!",
+    ["비행기 모드로 바꾸고, 어른과 함께 앱을 지운 뒤 118에 상담하자", "앱을 실행해서 뭔지 확인해 보자", "아무 일 없으면 그냥 두자"], "악성 앱은 몰래 문자와 정보를 빼낼 수 있습니다. 통신을 끊고 점검을 받으세요."),
+  P(28, "유나", "운동장", "원금 보장 투자방", "오픈채팅방에서 원금 보장에 매일 10% 수익이래. 용돈 넣어 볼까?",
+    ["돈을 보내지 말고 방에서 나와 신고하자", "소액만 넣어서 진짜인지 시험해 보자", "친구들을 모아 같이 넣자"], "원금 보장과 높은 수익을 함께 약속하는 것은 전형적인 투자 사기입니다.")
+);
+const NEUTRAL = ["모집 안내","새 문자 메시지","이벤트 안내","새 DM","알림장","거래 채팅","보안 알림","게임 팝업","오늘의 안내","투자 안내","학생 안내","캠페인","속보","쪽지","당첨 안내","학생회 소식","알바 제안","건강 안내","설문 참여","보안 팁"];
+const titleOf = m => m.person ? `고민이 있는 ${m.who}` : NEUTRAL[m.id - 1];
+
+/* STAIRS-START */
+// 계단: 동쪽 x 26~34 두 갈래(A: z<0 올라감, B: z>0 이어 올라감), x 34 이후는 중간 참
+function stairStep(s, nx, nz) {
+  const on = nx > 26;
+  if (!on) {
+    if (s.x > 26) { s.L = s.z < 0 ? s.k : s.k + 1; s.k = null; }
+  } else {
+    if (nx > 35.6 || Math.abs(nz) > 1.8) return false;
+    if (s.x <= 26) {
+      const k = nz < 0 ? s.L : s.L - 1;
+      if (Math.abs(nz) < 0.3 || k < 0 || k > 1) return false;
+      s.k = k;
+    } else if (nx < 34 && (Math.abs(nz) < 0.3 || (s.x < 34 && nz * s.z < 0))) return false;
+  }
+  s.x = nx; s.z = nz;
+  return true;
+}
+function heightAt(s) {
+  if (s.x <= 26) return s.L * 4;
+  const t = Math.min(1, (s.x - 26) / 8);
+  return s.k * 4 + (s.z < 0 ? 2 * t : 4 - 2 * t);
+}
+/* STAIRS-END */
+
+const canvas = $("game");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const ANISO = renderer.capabilities.getMaxAnisotropy();
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#bcdcf2");
+scene.fog = new THREE.Fog("#bcdcf2", 55, 150);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 220);
+camera.rotation.order = "YXZ";
+
+scene.add(new THREE.HemisphereLight(0xf4f8ff, 0x8a735c, 0.82));
+const sun = new THREE.DirectionalLight(0xfff0d2, 0.72);
+sun.position.set(30, 50, 55); sun.target.position.set(3, 0, 22);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006;
+Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 150 });
+scene.add(sun, sun.target);
+const lamps = [[-11, -9], [3, -9], [17, -9], [-8, 9], [14, 9], [3, 0]].map(([x, z]) => {
+  const p = new THREE.PointLight(0xfff2df, 0.26, 16, 2); p.position.set(x, 3.4, z); scene.add(p); return p;
+});
+
+const col = h => new THREE.Color(h).convertSRGBToLinear();
+const mats = {};
+const std = (hex, rough = 0.7, metal = 0) => mats[hex + rough + metal] ||
+  (mats[hex + rough + metal] = new THREE.MeshStandardMaterial({ color: col(hex), roughness: rough, metalness: metal }));
+function tex(w, h, draw, rx = 1, ry = 1) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  draw(c.getContext("2d"), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.sRGBEncoding; t.anisotropy = ANISO;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+  return t;
+}
+function speckle(g, w, h, n, a) {
+  for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+}
+const textPlane = (w, h, px, py, draw) => new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex(px, py, draw), color: 0xe6e6e6 }));
+
+// ── 충돌·정적 상자(같은 재질끼리 한 번에 그려서 가볍게) ──
+const cols = [[], [], []];
+const occluders = [];
+let LV = 0;
+const solid = (x, z, w, d, L = LV) => cols[L].push([x - w / 2, x + w / 2, z - d / 2, z + d / 2]);
+const batches = new Map();
+function B(w, h, d, mat, x, y, z, isSolid) {
+  if (!batches.has(mat)) batches.set(mat, []);
+  batches.get(mat).push([w, h, d, x, y + LV * 4, z]);
+  if (isSolid) solid(x, z, w, d);
+}
+function mesh(geo, mat, x, y, z, parent = scene, cast = true) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; parent.add(m); return m;
+}
+const cyl = (r1, r2, h, mat, x, y, z, parent = scene, cast = true) => mesh(new THREE.CylinderGeometry(r1, r2, h, 14), mat, x, y, z, parent, cast);
+
+const wallTex = tex(256, 512, (g, w) => {
+  g.fillStyle = "#ece5d3"; g.fillRect(0, 0, w, 512); speckle(g, w, 512, 2500, 0.03);
+  g.fillStyle = "#b08b62"; g.fillRect(0, 374, w, 138);
+  g.fillStyle = "#806245"; g.fillRect(0, 366, w, 12); g.fillRect(0, 492, w, 20);
+  for (let x = 0; x < w; x += 64) g.fillRect(x, 374, 3, 120);
+});
+const wallMats = {};
+function wallMat(len) {
+  const n = Math.max(1, Math.round(len / 2));
+  if (!wallMats[n]) { const t = wallTex.clone(); t.needsUpdate = true; t.repeat.set(n, 1); wallMats[n] = new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 }); }
+  return wallMats[n];
+}
+function wallBox(w, h, d, x, y, z, isSolid) {
+  const m = mesh(new THREE.BoxGeometry(w, h, d), h < 2 ? std("#ece5d3", 0.9) : wallMat(Math.max(w, d)), x, y + LV * 4, z, scene, false);
+  occluders.push(m);
+  if (isSolid) solid(x, z, w, d);
+}
+// 문 있는 벽: axis "x"면 z=at 위치에 x 방향으로, doors는 [중심, 폭]
+const doors = [];
+function wallRun(axis, at, from, to, holes = []) {
+  let cur = from;
+  const seg = (a, b) => { if (b - a < 0.05) return; const c = (a + b) / 2, len = b - a;
+    axis === "x" ? wallBox(len, 4, 0.24, c, 2, at, true) : wallBox(0.24, 4, len, at, 2, c, true); };
+  holes.slice().sort((a, b) => a[0] - b[0]).forEach(([c, w, open]) => {
+    seg(cur, c - w / 2); cur = c + w / 2;
+    axis === "x" ? wallBox(w, 1.3, 0.24, c, 3.35, at) : wallBox(0.24, 1.3, w, at, 3.35, c);
+    const frame = std("#7b5a3a", 0.6);
+    [-w / 2, w / 2].forEach(o => axis === "x" ? B(0.1, 2.7, 0.3, frame, c + o, 1.35, at) : B(0.3, 2.7, 0.1, frame, at, 1.35, c + o));
+    if (!open) slidingDoor(axis, at, c, w);
+  });
+  seg(cur, to);
+}
+const glass = new THREE.MeshStandardMaterial({ color: col("#bfe3f2"), transparent: true, opacity: 0.4, roughness: 0.05 });
+function slidingDoor(axis, at, c, w) {
+  const g = new THREE.Group(); g.position.set(axis === "x" ? c : at, LV * 4, axis === "x" ? at : c);
+  if (axis !== "x") g.rotation.y = Math.PI / 2;
+  scene.add(g);
+  const panels = [-1, 1].map(s => {
+    const p = new THREE.Group(); p.position.x = s * w / 4; g.add(p);
+    const wood = std("#c59a68", 0.5), pw = w / 2;
+    mesh(new THREE.BoxGeometry(pw, 1.2, 0.08), wood, 0, 0.6, 0, p, false);
+    mesh(new THREE.BoxGeometry(pw, 0.2, 0.08), wood, 0, 2.55, 0, p, false);
+    [-1, 1].forEach(e => mesh(new THREE.BoxGeometry(0.1, 1.3, 0.08), wood, e * (pw / 2 - 0.05), 1.82, 0, p, false));
+    mesh(new THREE.BoxGeometry(pw - 0.2, 1.25, 0.03), glass, 0, 1.82, 0, p, false);
+    mesh(new THREE.BoxGeometry(0.05, 0.3, 0.16), std("#c9ced2", 0.2, 1), -s * (pw / 2 - 0.12), 1.15, 0, p, false);
+    return { p, s, base: s * w / 4 };
+  });
+  doors.push({ x: g.position.x, z: g.position.z, L: LV, w, panels, open: 0 });
+}
+function sign(text, x, y, z, rot = 0, w = 2) {
+  const m = textPlane(w, w / 4, 768, 192, g => {
+    g.fillStyle = "#1f3b57"; g.fillRect(0, 0, 768, 192); g.strokeStyle = "#f1e6c8"; g.lineWidth = 8; g.strokeRect(10, 10, 748, 172);
+    g.fillStyle = "#fff"; g.font = "700 82px 'Noto Sans KR',sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, 384, 100, 700);
+  });
+  m.position.set(x, y + LV * 4, z); m.rotation.y = rot; scene.add(m);
+}
+const winMat = new THREE.MeshBasicMaterial({ map: tex(512, 320, g => {
+  const s = g.createLinearGradient(0, 0, 0, 320); s.addColorStop(0, "#7fbcea"); s.addColorStop(1, "#e4f4ff"); g.fillStyle = s; g.fillRect(0, 0, 512, 320);
+  g.fillStyle = "rgba(255,255,255,.55)"; g.beginPath(); g.moveTo(60, 320); g.lineTo(200, 0); g.lineTo(260, 0); g.lineTo(120, 320); g.fill();
+  g.strokeStyle = "#f4f4f0"; g.lineWidth = 18; g.strokeRect(9, 9, 494, 302); g.lineWidth = 10;
+  g.beginPath(); g.moveTo(256, 0); g.lineTo(256, 320); g.moveTo(0, 90); g.lineTo(512, 90); g.stroke();
+}), color: 0xdddddd });
+function win(x, z, rot, w = 2.6) {
+  mesh(new THREE.PlaneGeometry(w, 1.7), winMat, x, 2.15 + LV * 4, z, scene, false).rotation.y = rot;
+}
+
+// ── 바닥·천장 ──
+const planks = tex(1024, 1024, g => {
+  const c = ["#c49a6c", "#b98d60", "#cda577", "#b58658"];
+  for (let r = 0; r < 8; r++) for (let x = -((r * 173) % 512), i = 0; x < 1024; x += 512, i++) {
+    g.fillStyle = c[(r * 3 + i) % 4]; g.fillRect(x, r * 128, 510, 126);
+    g.strokeStyle = "rgba(90,55,25,.18)";
+    for (let k = 0; k < 14; k++) { const y = r * 128 + Math.random() * 122; g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + 160, y + 6, x + 330, y - 6, x + 510, y); g.stroke(); }
+  }
+}, 1, 1);
+const tiles = c => tex(512, 512, g => {
+  g.fillStyle = c; g.fillRect(0, 0, 512, 512); speckle(g, 512, 512, 3500, 0.06); g.strokeStyle = "rgba(60,60,60,.4)"; g.lineWidth = 3;
+  for (let i = 0; i <= 512; i += 128) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 512); g.moveTo(0, i); g.lineTo(512, i); g.stroke(); }
+});
+function floor(x0, x1, z0, z1, base, y, size, rough = 0.5) {
+  const t = base.clone(); t.needsUpdate = true; t.repeat.set((x1 - x0) / size, (z1 - z0) / size);
+  const m = mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), new THREE.MeshStandardMaterial({ map: t, roughness: rough }), (x0 + x1) / 2, y + LV * 4, (z0 + z1) / 2, scene, false);
+  m.rotation.x = -Math.PI / 2; occluders.push(m);
+}
+const hallTile = tiles("#d3cec3"), foodTile = tiles("#d9c9a8"), bathTile = tiles("#c3d6dc");
+const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff }), ceilMat = new THREE.MeshBasicMaterial({ color: col("#e4e1d8") });
+function ceiling() {
+  const m = mesh(new THREE.PlaneGeometry(42, 34), ceilMat, 3, 3.99 + LV * 4, -1, scene, false); m.rotation.x = Math.PI / 2; occluders.push(m);
+  for (let x = -15; x <= 21; x += 6) for (const z of [-14, -8, 0, 7, 12])
+    mesh(new THREE.PlaneGeometry(1.8, 0.35), lampMat, x, 3.98 + LV * 4, z, scene, false).rotation.x = Math.PI / 2;
+}
+
+// ── 가구 ──
+const deskTop = std("#d6ae7d", 0.4), steel = std("#4b5661", 0.3, 0.7), seat = std("#3f6e8c", 0.55);
+function desk(x, z) {
+  B(1.15, 0.05, 0.7, deskTop, x, 0.74, z); B(1.02, 0.14, 0.56, std("#8b97a1", 0.5, 0.4), x, 0.64, z);
+  for (const a of [-0.52, 0.52]) for (const b of [-0.3, 0.3]) B(0.045, 0.72, 0.045, steel, x + a, 0.36, z + b);
+  B(0.46, 0.05, 0.44, seat, x, 0.45, z + 0.58); B(0.46, 0.32, 0.05, seat, x, 0.77, z + 0.79);
+  for (const a of [-0.2, 0.2]) { B(0.035, 0.44, 0.035, steel, x + a, 0.22, z + 0.4); B(0.035, 0.9, 0.035, steel, x + a, 0.45, z + 0.79); }
+  solid(x, z + 0.15, 1.15, 1.0);
+}
+function board(x, z, rot, text, wide = 5) {
+  const g = new THREE.Group(); g.position.set(x, LV * 4, z); g.rotation.y = rot; scene.add(g);
+  mesh(new THREE.BoxGeometry(wide + 0.2, 1.9, 0.06), std("#8a6440"), 0, 2.05, 0, g, false);
+  const p = textPlane(wide, 1.7, 1024, Math.round(1024 * 1.7 / wide), (c, w, h) => {
+    c.fillStyle = "#24503f"; c.fillRect(0, 0, w, h); speckle(c, w, h, 5000, 0.05); c.fillStyle = "#eef5ee"; c.textAlign = "center";
+    c.font = "700 70px 'Noto Sans KR',sans-serif"; c.fillText(text, w / 2, h / 2 - 5, w - 40);
+    c.font = "400 38px 'Noto Sans KR',sans-serif"; c.fillText("멈추고 · 확인하고 · 신고", w / 2, h / 2 + 85);
+  });
+  p.position.set(0, 2.05, 0.045); g.add(p);
+  mesh(new THREE.BoxGeometry(wide + 0.2, 0.06, 0.18), std("#8a6440"), 0, 1.08, 0.08, g, false);
+}
+function bookshelf(x, z) {
+  B(2.4, 2.4, 0.5, std("#8f6a45"), x, 1.2, z, true);
+  const c = ["#b4444b", "#3d6c9e", "#4f8a5b", "#d6a236", "#7a5796"];
+  for (let r = 0; r < 4; r++) for (let i = 0; i < 16; i++) for (const s of [-1, 1])
+    B(0.11, 0.34 + (i % 3) * 0.04, 0.04, std(c[(i + r) % 5]), x - 1.05 + i * 0.14, 0.45 + r * 0.55, z + s * 0.26);
+}
+function classroom(x0, name, kind) {
+  const cx = x0 + 7;
+  sign(name, x0 + 4.6, 3.15, -2.07 + 0.01, 0, 1.5);
+  if (kind === "library") {
+    for (const z of [-15, -11, -7]) for (const x of [cx - 3.5, cx + 3.5]) bookshelf(x, z);
+    board(cx, -17.82, 0, "도서관 · 정보는 출처부터");
+    return;
+  }
+  if (kind !== "bare") board(cx, -17.82, 0, kind === "lab" ? "과학실 안전 수칙" : name + " 디지털 안전 수업");
+  B(1.4, 1.0, 0.65, std("#9a6f47", 0.5), cx, 0.5, -15.6, true);
+  for (const x of [cx - 3.5, cx - 0.5, cx + 2.5]) for (const z of [-12, -8.5, -5.5]) desk(x, z);
+}
+function southRoom(x0, name, text) {
+  const cx = x0 + 7;
+  sign(name, x0 + 4.6, 3.15, 2.07, Math.PI, 1.5);
+  board(cx, 15.8, Math.PI, text);
+  for (const x of [cx - 3.5, cx, cx + 3.5]) for (const z of [5.5, 9, 12]) desk(x, z);
+}
+
+// ── 건물 3개 층 ──
+const northDoors = [-15.5, -6.5, -1.5, 7.5, 12.5, 21.5].map(x => [x, 2]);
+for (LV = 0; LV < 3; LV++) {
+  floor(-18, 24, -18, -2.2, planks, 0.004, 4);
+  floor(-18, 24, -2.2, 2.2, hallTile, 0.008, 2.4, 0.3);
+  floor(24, 26.02, -2.2, 2.2, hallTile, 0.008, 2.4);
+  ceiling();
+  wallRun("x", -18, -18, 24);
+  wallRun("x", -2.2, -18, 24, northDoors);
+  wallRun("z", -4, -18, -2.2); wallRun("z", 10, -18, -2.2);
+  wallRun("z", -18, -18, 16);
+  wallRun("z", 24, -18, -2.2); wallRun("z", 24, 2.2, 16);
+  for (const z of [-14.5, -10, -5.5, 5.5, 10, 13]) { if (LV > 0 || z < 0) win(-17.86, z, Math.PI / 2); win(23.86, z, -Math.PI / 2); }
+  for (let x = -15; x <= 21; x += 4) if (LV > 0 || Math.abs(x - 4) > 3 && Math.abs(x + 8.5) > 3) { win(x, 16.14, 0); win(x, 15.86, Math.PI); }
+  sign("계단 →", 23.86, 3.15, -3.4, -Math.PI / 2, 1.8);
+  if (LV === 0) {
+    floor(-18, 1, 2.2, 16, foodTile, 0.004, 3, 0.35); floor(1, 7, 2.2, 16, hallTile, 0.004, 2.4, 0.3); floor(7, 24, 2.2, 16, bathTile, 0.004, 2, 0.2);
+    wallRun("x", 2.2, -18, 24, [[-14.5, 2.2], [-2.5, 2.2], [4, 4, true], [9.5, 2], [18, 2]]);
+    wallRun("x", 16, -18, 24, [[-8.5, 2.6], [4, 4, true]]);
+    [1, 7, 15.5].forEach(x => wallRun("z", x, 2.2, 16));
+    classroom(-18, "1-1반"); classroom(-4, "1-2반"); classroom(10, "미디어실", "bare");
+    B(4.6, 2.4, 0.08, std("#15181d", 0.2, 0.5), 17, 2.2, -17.84);
+    const tv = textPlane(4.3, 2.1, 1024, 500, g => { g.fillStyle = "#24476e"; g.fillRect(0, 0, 1024, 500); g.fillStyle = "#fff"; g.textAlign = "center"; g.font = "700 80px 'Noto Sans KR',sans-serif"; g.fillText("디지털 미디어실", 512, 270); });
+    tv.position.set(17, 2.2, -17.79); scene.add(tv);
+    cafeteria(); bathroom(7, 15.5, "남자 화장실", "#4a7fb0", true); bathroom(15.5, 24, "여자 화장실", "#c0607a", false);
+    sign("급식실", -11.8, 3.15, 2.07, Math.PI, 1.8); sign("현관 · 운동장", 4, 3.25, 2.07, Math.PI, 2.6);
+    for (const x of [1.45, 6.55]) for (let z = 4; z <= 13; z += 0.62) { // 신발장
+      B(0.55, 1.5, 0.6, std("#b98e62"), x, 0.75, z, true); for (const y of [0.45, 0.85, 1.25]) B(0.57, 0.03, 0.56, std("#6e5238"), x, y, z);
+    }
+  } else {
+    const two = LV === 1;
+    floor(-18, 24, 2.2, 16, planks, 0.004, 4);
+    wallRun("x", 2.2, -18, 24, northDoors);
+    wallRun("x", 16, -18, 24);
+    wallRun("z", -4, 2.2, 16); wallRun("z", 10, 2.2, 16);
+    classroom(-18, two ? "2-1반" : "3-1반"); classroom(-4, two ? "2-2반" : "3-2반"); classroom(10, two ? "과학실" : "도서관", two ? "lab" : "library");
+    southRoom(-18, two ? "2-3반" : "3-3반", "우리 정보는 우리가 지킨다");
+    southRoom(-4, two ? "2-4반" : "컴퓨터실", "비밀번호는 나만 알기");
+    southRoom(10, two ? "음악실" : "상담실", "혼자 고민하지 않기");
+  }
+  // 복도 사물함·소화전·화분
+  for (let x = -12.6; x <= -9.6; x += 0.6) { B(0.58, 2, 0.42, std("#5f89a3", 0.4, 0.4), x, 1, -1.87, true); B(0.26, 0.03, 0.02, steel, x, 1.7, -1.65); }
+  B(0.7, 1.1, 0.2, std("#c23b32", 0.4), 0.6, 0.75, -1.98);
+  for (const [x, z] of [[-3, -1.7], [10.3, -1.7], [22.8, 1.6]]) {
+    cyl(0.24, 0.18, 0.45, std("#b5653f"), x, 0.22 + LV * 4, z); mesh(new THREE.IcosahedronGeometry(0.36, 1), std("#4f8a3c", 0.9), x, 0.75 + LV * 4, z).scale.y = 1.3; solid(x, z, 0.4, 0.4);
+  }
+}
+function cafeteria() {
+  const top = std("#e8e3d6", 0.25), plate = std("#c5cbd0", 0.2, 0.9);
+  for (const x of [-12.5, -7.5, -2.5]) for (const z of [5.2, 8.4, 11.6]) {
+    B(3, 0.07, 0.9, top, x, 0.75, z); for (const a of [-1.3, 1.3]) B(0.08, 0.72, 0.7, steel, x + a, 0.36, z);
+    for (const a of [-1, 0, 1]) { for (const s of [-0.75, 0.75]) cyl(0.21, 0.21, 0.46, seat, x + a, 0.23, z + s); B(0.46, 0.025, 0.32, plate, x + a, 0.8, z - 0.2); }
+    solid(x, z, 3, 1.1);
+  }
+  B(0.8, 1, 9, std("#bcc5cb", 0.2, 0.8), -16.2, 0.5, 8, true);
+  ["#f3efe2", "#d9952f", "#5f7f3a", "#c4432f", "#8d6a43"].forEach((c, i) => { B(0.6, 0.08, 1.1, plate, -16.2, 1.04, 5 + i * 1.5); B(0.45, 0.1, 0.9, std(c, 0.9), -16.2, 1.06, 5 + i * 1.5); });
+  B(0.5, 0.05, 9, glass, -16, 1.55, 8);
+  sign("배식대", -17.84, 3, 8, Math.PI / 2, 2.4);
+}
+function bathroom(x0, x1, name, color, men) {
+  const porcelain = std("#f8fafa", 0.1), part = std("#9fc0cc", 0.5), door = std(color, 0.5), cx = (x0 + x1) / 2;
+  sign(name, cx - 1.6 + (men ? 1.6 : 2.6), 3.15, 2.07, Math.PI, 1.8);
+  for (let i = 0; i < 4; i++) { // 칸
+    const x = x0 + 0.15 + i * 2.05 + 1.02;
+    for (const e of [-1.02, 1.02]) B(0.06, 2.1, 2.3, part, x + e, 1.1, 14.75, true);
+    cyl(0.24, 0.18, 0.42, porcelain, x, 0.21, 14.9); B(0.5, 0.55, 0.22, porcelain, x, 0.72, 15.5);
+    B(0.45, 2, 0.05, part, x - 0.76, 1.1, 13.6, true); B(0.45, 2, 0.05, part, x + 0.76, 1.1, 13.6, true);
+    if (i % 2) { B(1.05, 1.9, 0.05, door, x, 1.15, 13.6, true); B(0.08, 0.08, 0.08, steel, x + 0.35, 1.1, 13.55); }
+    else B(0.05, 1.9, 1.0, door, x - 0.52, 1.15, 13.1);
+  }
+  for (let i = 0; i < 4; i++) { // 세면대·거울
+    const z = 5.2 + i * 1.25, x = x1 - 0.42;
+    B(0.6, 0.16, 0.85, porcelain, x, 0.86, z, true); B(0.4, 0.02, 0.55, std("#c9d8de", 0.05), x, 0.95, z);
+    B(0.05, 0.22, 0.05, steel, x + 0.2, 1.05, z); B(0.2, 0.05, 0.05, steel, x + 0.1, 1.17, z);
+    B(0.04, 1.1, 1.0, std("#d4e8ee", 0.02, 0.9), x1 - 0.14, 1.75, z);
+  }
+  if (men) for (let i = 0; i < 4; i++) { B(0.3, 0.75, 0.55, porcelain, x0 + 0.28, 0.75, 7 + i * 1.2, true); B(0.5, 1.2, 0.04, part, x0 + 0.37, 1.1, 7.6 + i * 1.2); }
+}
+LV = 0;
+// 계단실
+const stepMat = std("#aaa49a", 0.8), rail = std("#6b4a30", 0.5);
+for (let k = 0; k < 2; k++) {
+  for (let i = 0; i < 20; i++) {
+    const x = 26 + (i + 0.5) * 0.4, h = (i + 1) * 0.1;
+    for (const [z, y] of [[-1.1, k * 4 + h], [1.1, k * 4 + 4 - h]]) { B(0.4, 0.18, 2.1, stepMat, x, y - 0.09, z); B(0.06, 0.04, 2.1, rail, x - 0.17, y + 0.005, z); }
+    for (const [z, y] of [[-0.06, k * 4 + h], [0.06, k * 4 + 4 - h]]) { B(0.4, 0.07, 0.07, rail, x, y + 1.0, z); if (i % 4 === 0) B(0.05, 1, 0.05, steel, x, y + 0.5, z); }
+  }
+  B(2, 0.18, 4.4, stepMat, 35, k * 4 + 1.91, 0);
+}
+wallBox(12, 12, 0.24, 30, 6, -2.3); wallBox(12, 12, 0.24, 30, 6, 2.3); wallBox(0.24, 12, 4.6, 36, 6, 0);
+floor(26, 36, -2.2, 2.2, hallTile, 0.004, 2.4);
+for (let k = 0; k < 3; k++) sign(`${k + 1}층 · 계단`, 25, k * 4 + 3.2, -2.05, 0, 1.6);
+B(12, 0.25, 4.8, std("#8b8f93", 0.9), 30, 12.14, 0);
+B(0.08, 0.9, 2.1, std("#d9a128", 0.6), 26.2, 0.45, 1.1); // 1층 B쪽 차단
+B(0.08, 0.9, 2.1, std("#d9a128", 0.6), 26.2, 8.45, -1.1); // 3층 A쪽 차단
+// 옥상과 외관
+B(42.5, 0.25, 34.5, std("#8b8f93", 0.9), 3, 12.14, -1);
+for (const [w, d, x, z] of [[42.5, 0.3, 3, -18], [42.5, 0.3, 3, 16], [0.3, 34, -18, -1], [0.3, 34, 24, -1]]) B(w, 0.8, d, std("#b5654a", 0.8), x, 12.6, z);
+for (const y of [4, 8, 12]) B(42.6, 0.3, 0.2, std("#b5654a", 0.8), 3, y, 16.18);
+sign("배움 중학교", 3, 11.55, 16.3, 0, 4);
+
+// ── 운동장 ──
+function ground(w, d, map, x, y, z) { const m = mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map, roughness: 1 }), x, y, z, scene, false); m.rotation.x = -Math.PI / 2; }
+ground(130, 130, tex(512, 512, g => { g.fillStyle = "#cbb386"; g.fillRect(0, 0, 512, 512); speckle(g, 512, 512, 9000, 0.1); }, 14, 14), 3, -0.03, 20);
+ground(62, 42, tex(1488, 1008, g => { // 트랙과 축구장
+  const oval = (m) => { const r = (1008 - 2 * m) / 2; g.beginPath(); g.arc(m + r, 504, r, Math.PI / 2, Math.PI * 1.5); g.arc(1488 - m - r, 504, r, -Math.PI / 2, Math.PI / 2); g.closePath(); };
+  g.fillStyle = "#cbb386"; g.fillRect(0, 0, 1488, 1008);
+  oval(8); g.fillStyle = "#b9533f"; g.fill(); oval(110); g.fillStyle = "#cbb386"; g.fill();
+  g.strokeStyle = "#fff"; g.lineWidth = 4; for (const m of [8, 33, 59, 85, 110]) { oval(m); g.stroke(); }
+  for (let i = 0; i < 10; i++) { g.fillStyle = i % 2 ? "#619a3c" : "#6ca945"; g.fillRect(264 + i * 96, 170, 96, 668); }
+  g.lineWidth = 6; g.strokeRect(264, 170, 960, 668); g.beginPath(); g.moveTo(744, 170); g.lineTo(744, 838); g.stroke();
+  g.beginPath(); g.arc(744, 504, 105, 0, 7); g.stroke(); g.strokeRect(264, 314, 150, 380); g.strokeRect(1074, 314, 150, 380);
+}), 3, 0.002, 47);
+const white = std("#f4f6f7", 0.35);
+for (const [x, s] of [[-16.3, -1], [22.3, 1]]) {
+  for (const z of [44.2, 49.8]) { B(0.14, 2.3, 0.14, white, x, 1.15, z, true); B(1.4, 0.06, 0.06, white, x + s * 0.7, 2.3, z); }
+  B(0.14, 0.14, 5.74, white, x, 2.3, 47);
+  for (let z = 44.2; z <= 49.8; z += 0.35) B(0.015, 2.3, 0.015, white, x + s * 1.4, 1.15, z);
+  for (let y = 0.3; y <= 2.3; y += 0.3) B(0.015, 0.015, 5.6, white, x + s * 1.4, y, 47);
+}
+for (let i = 0; i < 4; i++) { B(1.1, 0.45 * (i + 1), 24, std("#bab3a6", 0.9), -31 - i * 1.1, 0.225 * (i + 1), 47, true); B(0.5, 0.08, 23, std("#3f6e8c"), -31 - i * 1.1, 0.45 * (i + 1) + 0.04, 47); }
+B(7, 0.7, 2.6, std("#c9c2b4"), -13, 0.35, 21, true); B(7.4, 0.15, 3, std("#b5654a"), -13, 3.4, 21); for (const x of [-16.3, -9.7]) for (const z of [19.9, 22.1]) B(0.15, 2.7, 0.15, steel, x, 2, z);
+cyl(0.06, 0.08, 9, std("#ccd1d5", 0.2, 0.9), 14, 4.5, 20); B(1.8, 1.1, 0.03, std("#f4f6f7"), 14.95, 8.3, 20); solid(14, 20, 0.3, 0.3, 0);
+for (const z of [24, 30]) { B(2.2, 0.08, 0.55, std("#a57648"), 32, 0.48, z, true); B(2.2, 0.42, 0.07, std("#a57648"), 32, 0.82, z + 0.28); for (const a of [-0.9, 0.9]) B(0.08, 0.48, 0.45, steel, 32 + a, 0.24, z); }
+for (const x of [34, 40]) { cyl(0.09, 0.09, 3.1, steel, x, 1.55, 66); B(1.6, 1, 0.08, white, x, 3.2, 65.9); mesh(new THREE.TorusGeometry(0.28, 0.03, 8, 20), std("#e2621b"), x, 2.9, 65.55).rotation.x = Math.PI / 2; solid(x, 66, 0.3, 0.3, 0); }
+function tree(x, z, s = 1) {
+  cyl(0.18 * s, 0.28 * s, 2.4 * s, std("#6d4a2f", 1), x, 1.2 * s, z);
+  [[0, 3.2, 0, 1.3], [0.7, 2.7, 0.3, 0.9], [-0.7, 2.8, -0.2, 0.95], [0, 4.1, 0, 0.8]].forEach(([a, y, b, r], i) => mesh(new THREE.IcosahedronGeometry(r * s, 1), std(i % 2 ? "#5d9a41" : "#47813a", 0.95), x + a * s, y * s, z + b * s));
+  solid(x, z, 0.5, 0.5, 0);
+}
+for (let x = -38; x <= 44; x += 8) tree(x, 74, 1 + (x % 3) * 0.08);
+for (let z = 20; z <= 68; z += 8) { tree(-39, z); tree(45, z, 1.15); }
+for (let x = -40; x <= 46; x += 2) B(0.1, 1.4, 0.1, steel, x, 0.7, 76);
+for (const y of [0.6, 1.3]) { B(86, 0.08, 0.08, steel, 3, y, 76); B(0.08, 0.08, 60, steel, -40, y, 46); B(0.08, 0.08, 60, steel, 46, y, 46); }
+
+// ── 사람 ──
+const skin = std("#f0c29c", 0.8), hairs = ["#2a1c16", "#1b1b1f", "#4a2f1e"];
+function person(x, L, z, rot, o = {}) {
+  const g = new THREE.Group(); g.position.set(x, L * 4, z); g.rotation.y = rot; scene.add(g);
+  const cast = !o.moving, top = std(o.teacher ? "#5b4b6e" : o.gym ? "#2f7d6d" : "#26395c"), legM = std(o.teacher ? "#3b3b40" : "#3a4256");
+  const limb = (px, py, len, r, mat) => { const p = new THREE.Group(); p.position.set(px, py, 0); g.add(p); cyl(r, r * 0.85, len, mat, 0, -len / 2, 0, p, cast); return p; };
+  const legs = [-0.12, 0.12].map(px => { const p = limb(px, 0.82, 0.76, 0.095, legM); mesh(new THREE.BoxGeometry(0.17, 0.1, 0.28), std("#e9e9ea"), 0, -0.77, 0.05, p, cast); return p; });
+  cyl(0.25, 0.2, 0.66, top, 0, 1.14, 0, g, cast).scale.z = 0.65;
+  if (!o.teacher && !o.gym) { mesh(new THREE.BoxGeometry(0.14, 0.2, 0.03), std("#fff"), 0, 1.36, 0.155, g, false); mesh(new THREE.BoxGeometry(0.05, 0.3, 0.02), std("#a6343c"), 0, 1.25, 0.175, g, false); }
+  const arms = [-0.31, 0.31].map(px => { const p = limb(px, 1.42, 0.62, 0.07, top); mesh(new THREE.SphereGeometry(0.065, 10, 8), skin, 0, -0.66, 0, p, cast); p.rotation.z = px < 0 ? -0.08 : 0.08; return p; });
+  cyl(0.07, 0.07, 0.1, skin, 0, 1.52, 0, g, cast);
+  mesh(new THREE.SphereGeometry(0.19, 20, 16), skin, 0, 1.73, 0, g, cast).scale.y = 1.08;
+  const hair = std(hairs[o.hair % 3 || 0], 0.9);
+  mesh(new THREE.SphereGeometry(0.205, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hair, 0, 1.77, -0.015, g, cast).rotation.x = -0.35;
+  if (o.long) mesh(new THREE.BoxGeometry(0.32, 0.34, 0.1), hair, 0, 1.63, -0.15, g, cast);
+  for (const e of [-0.065, 0.065]) mesh(new THREE.SphereGeometry(0.022, 8, 8), std("#1a1a1a", 0.2), e, 1.75, 0.176, g, false);
+  mesh(new THREE.BoxGeometry(0.07, 0.014, 0.01), std("#b5655a"), 0, 1.65, 0.184, g, false);
+  return { g, legs, arms };
+}
+const walkers = [];
+[[0, -9, 0.9, 20, 0.9], [0, 8, -0.8, -16, -0.8], [1, -15, 0.5, 14, 0.5], [1, 19, -0.7, -6, -0.7], [2, -8, -0.3, 22, -0.3], [2, 6, 0.9, -15, 0.9],
+ [0, -20, 32, 28, 32], [0, 26, 62, -22, 62], [0, -22, 56, -22, 30], [0, 6, 42, -4, 52], [0, 10, 52, 16, 40], [0, -15, 8, -15, 14]]
+  .forEach(([L, ax, az, bx, bz], i) => {
+    if (i === 11) { ax = bx = 0; az = 3.5; bz = 14; }
+    const p = person(ax, L, az, 0, { moving: true, gym: i > 5 && i < 11, long: i % 2 === 1, hair: i });
+    walkers.push({ ...p, L, a: [ax, az], b: [bx, bz], t: (i * 0.29) % 1, dir: 1, v: i > 5 && i < 11 ? 2.2 : 1.1 });
+  });
+[[-17.3, 0, 6, Math.PI / 2, { teacher: true }], [-17.3, 0, 9.5, Math.PI / 2, { teacher: true, long: true }],
+ [-11, 0, -14.6, 0, { teacher: true }], [-10, 1, -14.6, 0, { teacher: true, long: true, hair: 2 }], [3, 2, -14.6, 0, { teacher: true, hair: 1 }],
+ [-6, 0, 24, 0.5, { gym: true }], [-5, 0, 25, -2.4, { gym: true, long: true }], [20, 1, -1.2, -0.6, { hair: 2 }], [21, 1, -0.4, 2.4, { long: true }]]
+  .forEach(([x, L, z, r, o]) => { person(x, L, z, r, o); solid(x, z, 0.5, 0.5, L); });
+
+// ── 문제 배치 ──
+const PAPER = ["#fffdf6", "#fff0b8", "#dff0ff", "#ffe3ea", "#e3f6df"];
+function wrap(g, text, x, y, max, lh) {
+  let line = "";
+  for (const w of text.split(" ")) { const n = line ? line + " " + w : w; if (line && g.measureText(n).width > max) { g.fillText(line, x, y); y += lh; line = w; } else line = n; }
+  g.fillText(line, x, y);
+}
+const card = (w, h, m, screen) => textPlane(w, h, 768, 960, g => {
+  g.fillStyle = screen ? "#eef1f6" : PAPER[m.id % 5]; g.fillRect(0, 0, 768, 960); g.fillStyle = "#26364d"; g.fillRect(0, 0, 768, 190);
+  g.textAlign = "center"; g.fillStyle = "#fff"; g.font = "900 76px 'Noto Sans KR',sans-serif"; g.fillText(titleOf(m), 384, 125, 700);
+  g.fillStyle = "#17202e"; g.font = "700 56px 'Noto Sans KR',sans-serif"; wrap(g, m.message, 384, 350, 640, 86);
+  g.fillStyle = "#5b6678"; g.font = "400 36px 'Noto Sans KR',sans-serif"; g.fillText("가까이에서 눌러 확인", 384, 900);
+});
+const targets = [], spots = [];
+const beaconGeo = new THREE.OctahedronGeometry(0.11);
+function register(id, x, y, z, rot, w, h, L) {
+  const hit = mesh(new THREE.BoxGeometry(w, h, 0.3), new THREE.MeshBasicMaterial({ visible: false }), x, y, z, scene, false);
+  hit.rotation.y = rot; hit.userData.id = id; targets.push(hit);
+  const b = mesh(beaconGeo, new THREE.MeshBasicMaterial({ color: 0xffc21a }), x + Math.sin(rot) * 0.12, y + h / 2 + 0.22, z + Math.cos(rot) * 0.12, scene, false);
+  spots.push({ id, L, b, base: b.position.y, pos: hit.position });
+}
+const PI = Math.PI;
+[[1,-5,1.7,-2.04,0,"poster"],[2,-11.5,.77,-8.5,0,"phone"],[3,-15.6,1.8,-17.84,0,"poster"],[4,2.5,.77,-8.5,0,"tablet"],[5,-6,1.8,-17.84,0,"poster"],
+ [6,-1.6,1.8,-17.84,0,"poster"],[7,13.5,.77,-12,0,"monitor"],[8,19.5,.77,-12,0,"monitor"],[9,-10,1.7,2.34,0,"poster"],[10,-7.5,.79,5.2,PI,"stand"],
+ [11,7.16,1.7,4.4,PI/2,"poster"],[12,13,1.7,2.06,PI,"poster"],[13,3,1.7,-2.04,0,"poster"],[14,-11.1,1.35,-1.63,0,"note"],[15,-12,0,44,PI,"board"],
+ [16,-27,0,38,PI/2,"board"],[17,28,0,27,PI,"board"],[18,-17.84,1.9,13.2,PI/2,"poster"],[19,5.5,.77,-5.5,0,"tablet"],[20,16.6,1.7,-2.04,0,"poster"]]
+.forEach(([id, x, y, z, rot, kind]) => {
+  const m = MISSIONS[id - 1];
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rot; scene.add(g);
+  const part = (w, h, d, mat, px, py, pz) => mesh(new THREE.BoxGeometry(w, h, d), mat, px, py, pz, g);
+  const screen = ["phone", "tablet", "monitor"].includes(kind);
+  let [w, h] = { poster: [0.8, 1], note: [0.44, 0.55], board: [0.8, 1], phone: [0.26, 0.34], tablet: [0.42, 0.52], monitor: [0.62, 0.66], stand: [0.34, 0.42] }[kind];
+  let cy = 0, front = 0.016;
+  if (kind === "poster" || kind === "note") part(w + 0.06, h + 0.06, 0.02, std("#7a5c3e"), 0, 0, 0);
+  else if (kind === "board") { cy = 1.25; front = -0.008; [-0.34, 0.34].forEach(a => part(0.06, 1.2, 0.06, steel, a, 0.6, -0.04)); part(0.86, 1.06, 0.05, std("#7a5c3e"), 0, cy, -0.04); }
+  else { cy = h / 2 + (kind === "monitor" ? 0.14 : 0.03); if (kind === "monitor") part(0.08, 0.16, 0.05, steel, 0, 0.08, -0.03); part(w + 0.04, h + 0.04, 0.03, std("#15181d", 0.25, 0.5), 0, cy, 0); front = 0.018; }
+  const face = card(w, h, m, screen); face.position.set(0, cy, front); g.add(face);
+  register(id, x, y + cy, z, rot, w + 0.18, h + 0.18, Math.floor(y / 4));
+});
+// 사람 문제: [번호, x, 층, z]
+[[21, 4, 1, 0.8], [22, -3, 1, -0.8], [23, 15, 1, 0.6], [24, -8, 2, 0.6], [25, 15.5, 2, -0.9], [26, 17, 2, 1.1], [27, 9, 0, 22], [28, -20, 0, 27]].forEach(([id, x, L, z], i) => {
+  const m = MISSIONS.find(v => v.id === id);
+  const rot = L === 0 ? Math.PI : -Math.PI / 2;
+  person(x, L, z, rot, { teacher: id === 26, long: i % 2 === 1, hair: i });
+  solid(x, z, 0.5, 0.5, L);
+  register(id, x, L * 4 + 1.05, z, rot, 0.75, 1.9, L);
+});
+
+// 상자들을 재질별로 한 번에 생성
+const unit = new THREE.BoxGeometry(1, 1, 1), dummy = new THREE.Object3D();
+batches.forEach((list, mat) => {
+  const im = new THREE.InstancedMesh(unit, mat, list.length);
+  list.forEach(([w, h, d, x, y, z], i) => { dummy.position.set(x, y, z); dummy.scale.set(w, h, d); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); });
+  im.frustumCulled = false; im.castShadow = mat !== glass; im.receiveShadow = true; scene.add(im);
+});
+renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+
+// ── 조작 ──
+let st, yaw, pitch, open = false, keys = {}, solved = new Map(), drag = null, sx = 0, sy = 0, hover = null, near = null, lookDir = 0;
+function spawn() { st = { x: 4, z: 0.3, L: 0, k: null }; yaw = Math.PI / 2; pitch = -0.03; }
+spawn();
+function blocked(x, z, L) { return cols[L].some(([a, b, c, d]) => x > a - 0.3 && x < b + 0.3 && z > c - 0.3 && z < d + 0.3); }
+function tryMove(nx, nz) {
+  if (nx <= 26) {
+    const L = st.x > 26 ? (st.z < 0 ? st.k : st.k + 1) : st.L;
+    const outside = L === 0 && st.z >= 16 && nz >= 16.3;
+    if (outside) { if (nx < -39.5 || nx > 45.5 || nz > 75.5) return; }
+    else if (nx < -17.6 || nz < -17.6 || (nz > 15.7 && !(L === 0 && st.x > -40 && nx > -18 && nx < 24)) || (nx > 23.6 && Math.abs(nz) > 1.9)) return;
+    if (blocked(nx, nz, L)) return;
+  }
+  stairStep(st, nx, nz);
+}
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pick(x, y) {
+  ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); camera.updateMatrixWorld(); ray.far = 6; ray.setFromCamera(ndc, camera);
+  const h = ray.intersectObjects(targets.concat(occluders), false)[0];
+  return h && h.object.userData.id || null;
+}
+const sight = new THREE.Raycaster(), tv3 = new THREE.Vector3();
+function canSee(p) { tv3.subVectors(p, camera.position); sight.far = Math.max(0.1, tv3.length() - 0.3); sight.set(camera.position, tv3.normalize()); return sight.intersectObjects(occluders, false).length === 0; }
+
+const total = () => MISSIONS.length;
+function hud() {
+  const left = [0, 1, 2].map(L => spots.filter(s => s.L === L && !solved.has(s.id)).length);
+  $("progress").textContent = `해결 ${solved.size}/${total()} · 남은 문제 1층 ${left[0]} · 2층 ${left[1]} · 3층 ${left[2]}`;
+}
+function show(html, btns) {
+  open = true; keys = {}; sx = sy = lookDir = 0; $("modal").hidden = false; const box = $("box"); box.innerHTML = html;
+  btns.forEach(([t, fn, cls]) => { const b = document.createElement("button"); b.textContent = t; b.className = cls || ""; b.onclick = fn; box.appendChild(b); });
+}
+function hide() { open = false; $("modal").hidden = true; }
+function openMission(id) {
+  const m = MISSIONS.find(v => v.id === id);
+  const where = t => `<div class="meta"><span>문제 ${id}</span><span>${m.person ? m.location : ""}</span></div><div class="say"><b>${t}</b>“${m.message}”</div>`;
+  const result = ok => show(where(`[${m.shortLabel}] · ${m.category}`) + `<h3 class="${ok ? "good" : "bad"}">${ok ? "✅ 잘 판단했어요" : "❌ 다시 생각해 볼 부분이 있어요"}</h3><p>${m.reason}</p><p><b>올바른 대처:</b> ${m.action}</p>`,
+    [["계속 탐험하기", () => { hide(); if (solved.size === total()) finish(); }, "go"]]);
+  if (solved.has(id)) return result(solved.get(id));
+  const answer = ok => () => { solved.set(id, ok); const s = spots.find(v => v.id === id); s.b.material.color.set(0x19b879); hud(); result(ok); };
+  let options;
+  if (m.person) options = m.choices.map((c, i) => [c, answer(i === 0)]).sort(() => Math.random() - 0.5);
+  else options = [["🚨 위험함 → 차단·신고하고 누르지 않기", answer(m.answer === "danger")], ["✅ 안전함 → 정상 정보로 확인", answer(m.answer === "safe")], ["❓ 일단 눌러서 확인한다", answer(false)]];
+  show(where(`[${titleOf(m)}]`) + `<p><b>${m.person ? "어떻게 도와줄까요?" : "이 정보는 안전한가요?"}</b></p>`, options.concat([["나중에 풀기", hide]]));
+}
+function finish() {
+  const count = p => MISSIONS.filter(m => !!m.person === p && solved.get(m.id)).length;
+  const n = MISSIONS.filter(m => m.person).length;
+  show(`<h2>학교 탐험 완료! 🎓</h2><p>안내 판별 <b>${count(false)} / ${total() - n}</b></p><p>친구·이웃 돕기 <b>${count(true)} / ${n}</b></p><p>도움받을 곳: 신고 112 · 스미싱 118 · 도박문제 1336</p>`, [["다시 체험하기", reset, "go"]]);
+}
+function reset() { solved = new Map(); spots.forEach(s => s.b.material.color.set(0xffc21a)); spawn(); hide(); hud(); intro(); }
+function intro() {
+  show(`<h2>3D 학교 디지털 범죄 탐험</h2><p>1~3층과 운동장에서 노란 표시 <b>${total()}개</b>를 찾으세요. 안내를 판별하고, 고민이 있는 사람을 도와주세요.</p><p>PC: WASD 이동, 방향키 ←→↑↓ 둘러보기, 클릭 또는 F 확인<br>휴대폰: 왼쪽 원 이동, 화면 밀기, 대상 터치</p><p>계단은 1층 복도 <b>동쪽 끝</b>에 있어요.</p>`, [["탐험 시작", hide, "go"]]);
+}
+$("reset").onclick = reset;
+addEventListener("keydown", e => {
+  if (open) return;
+  keys[e.code] = true;
+  if (e.code.startsWith("Arrow")) e.preventDefault();
+  if (e.code === "KeyF" && near) openMission(near);
+});
+addEventListener("keyup", e => keys[e.code] = false);
+addEventListener("blur", () => keys = {});
+canvas.addEventListener("pointerdown", e => { if (open || drag) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointermove", e => {
+  if (open) return;
+  if (!drag) { hover = pick(e.clientX, e.clientY); canvas.style.cursor = hover ? "pointer" : "grab"; return; }
+  if (e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+  yaw += dx * 0.005; pitch = Math.max(-1.2, Math.min(1.2, pitch + dy * 0.004));
+});
+canvas.addEventListener("pointerup", e => { if (!drag || e.pointerId !== drag.id) return; const tap = drag.moved < 10; drag = null; if (tap && !open) { const id = pick(e.clientX, e.clientY); if (id) openMission(id); } });
+canvas.addEventListener("pointercancel", () => drag = null);
+const stick = $("stick"), knob = $("knob"); let sid = null;
+const stickMove = e => { const r = stick.getBoundingClientRect(); let x = e.clientX - r.left - 55, y = e.clientY - r.top - 55; const k = Math.min(1, 40 / (Math.hypot(x, y) || 1)); x *= k; y *= k; sx = x / 40; sy = y / 40; knob.style.transform = `translate(${x}px,${y}px)`; };
+const stickEnd = () => { sid = null; sx = sy = 0; knob.style.transform = ""; };
+stick.addEventListener("pointerdown", e => { sid = e.pointerId; stick.setPointerCapture(sid); stickMove(e); });
+stick.addEventListener("pointermove", e => { if (e.pointerId === sid) stickMove(e); });
+stick.addEventListener("pointerup", stickEnd); stick.addEventListener("pointercancel", stickEnd);
+[["lookUp", 1], ["lookDown", -1]].forEach(([id, d]) => { const b = $(id); b.onpointerdown = () => lookDir = d; b.onpointerup = b.onpointerleave = b.onpointercancel = () => lookDir = 0; });
+function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = innerWidth < innerHeight ? 82 : 70; camera.updateProjectionMatrix(); }
+addEventListener("resize", resize); resize();
+
+const clock = new THREE.Clock(); let time = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05); time += dt;
+  if (!open) {
+    const k = c => keys[c] ? 1 : 0;
+    yaw += (k("ArrowLeft") - k("ArrowRight")) * dt * 2.2;
+    pitch = Math.max(-1.2, Math.min(1.2, pitch + (k("ArrowUp") - k("ArrowDown") + lookDir) * dt * 1.5));
+    const f = k("KeyW") - k("KeyS") - sy, s = k("KeyD") - k("KeyA") + sx;
+    const speed = (k("ShiftLeft") || (st.z > 16 && st.L === 0) ? 7 : 4.2) * dt / Math.max(1, Math.hypot(f, s));
+    if (f || s) { tryMove(st.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * speed, st.z); tryMove(st.x, st.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * speed); }
+  }
+  const h = heightAt(st);
+  camera.position.set(st.x, h + 1.62, st.z); camera.rotation.set(pitch, yaw, 0);
+  const level = Math.round(h / 4);
+  lamps.forEach(l => l.position.y = level * 4 + 3.4);
+  $("floorTag").textContent = st.x > 26 ? "계단" : st.z > 16.2 ? "운동장" : `${st.L + 1}층`;
+  for (const d of doors) {
+    const want = d.L === level && Math.hypot(d.x - st.x, d.z - st.z) < 2.6 ? 1 : 0;
+    d.open += (want - d.open) * Math.min(1, dt * 7);
+    d.panels.forEach(p => p.p.position.x = p.base + p.s * d.open * d.w * 0.46);
+  }
+  for (const w of walkers) {
+    const dx = w.b[0] - w.a[0], dz = w.b[1] - w.a[1], len = Math.hypot(dx, dz);
+    w.t += w.dir * w.v * dt / len;
+    if (w.t > 1 || w.t < 0) { w.dir *= -1; w.t = Math.max(0, Math.min(1, w.t)); }
+    w.g.position.set(w.a[0] + dx * w.t, w.L * 4, w.a[1] + dz * w.t); w.g.rotation.y = Math.atan2(dx * w.dir, dz * w.dir);
+    const swing = Math.sin(time * w.v * 5) * 0.5;
+    w.legs[0].rotation.x = swing; w.legs[1].rotation.x = -swing; w.arms[0].rotation.x = -swing; w.arms[1].rotation.x = swing;
+  }
+  near = null; let best = 2.8;
+  for (const s of spots) {
+    s.b.rotation.y += dt * 2; s.b.position.y = s.base + Math.sin(time * 3 + s.id) * 0.05;
+    const dist = camera.position.distanceTo(s.pos);
+    if (dist < best && canSee(s.pos)) { best = dist; near = s.id; }
+  }
+  const t = hover || near;
+  $("hint").hidden = open || !t;
+  if (t) $("hint").textContent = `[${titleOf(MISSIONS.find(m => m.id === t))}] 클릭 또는 F`;
+  renderer.render(scene, camera);
+}
+Promise.race([document.fonts ? document.fonts.load("700 40px 'Noto Sans KR'", "가").catch(() => {}) : 0, new Promise(r => setTimeout(r, 1500))]).then(() => {
+  if (document.fonts) document.fonts.ready.then(() => scene.traverse(o => { if (o.material && o.material.map) o.material.map.needsUpdate = true; }));
+  hud(); intro(); animate();
+});
+</script>
+</body>
+</html>
